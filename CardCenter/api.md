@@ -4,14 +4,26 @@ Base URL: `https://cardcenter.cc`
 
 ## Authentication
 
-POST `/Api/Tokens`
+**Changed 2026-08-22:** the bearer-token endpoint is gone — `POST /Api/Tokens` now returns
+`404` with an empty body (Kestrel, no WAF in front). Authenticate with the site's own
+cookie session instead:
 
-```json
-{ "email": "...", "password": "..." }
-```
+1. `GET /Account/Login` — keep the `.AspNetCore.Antiforgery.*` cookie and read the hidden
+   `__RequestVerificationToken` input out of the form.
+2. `POST /Account/Login` as `application/x-www-form-urlencoded` with
+   `Email`, `Password`, `RememberMe`, `__RequestVerificationToken`. Success is a `302`
+   that sets `.AspNetCore.Identity.Application`; a rejected login re-renders the form with
+   `200` and `Invalid login attempt.` in `.validation-summary-errors`.
+3. `GET /Home` (signed in) and read a **fresh** `__RequestVerificationToken` — signing in
+   rotates the antiforgery cookie, so the pre-login token is stale.
 
-Response field: `token` (also check `accessToken`, `access_token` as fallbacks).
-Use as `Authorization: Bearer <token>` on all subsequent requests.
+Then on every `/Api/**` request send the cookies. `/Api` still advertises
+`WWW-Authenticate: Bearer`, but unauthenticated requests `302` to `/Account/Login`.
+
+**Antiforgery is enforced on cookie-authenticated writes.** Every non-GET `/Api` request
+must carry the token in a `RequestVerificationToken` header; without it (or with a stale
+token) CC returns `400 {"title":"Bad Request","status":400,"reason":"Antiforgery"}`.
+`X-CSRF-TOKEN` / `X-XSRF-TOKEN` are *not* accepted.
 
 ---
 
